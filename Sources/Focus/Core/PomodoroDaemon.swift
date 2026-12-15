@@ -37,7 +37,7 @@ enum PomodoroDaemon {
             if isOurProcess(pid: existing.pid, expectedStart: existing.daemonIdentity) {
                 throw CLIError.alreadyRunning
             }
-            print("focus: clearing stale pomodoro state from previous session")
+            printNote("focus: clearing stale pomodoro state from previous session")
             // Use the prior session's block flag — if it was running with --no-block,
             // there's nothing to unblock.
             SessionRunner.endSession(unblock: existing.block, clearing: session,
@@ -56,25 +56,24 @@ enum PomodoroDaemon {
     /// Freeze the running session: tear down the daemon (block lifts, music
     /// stops) but keep the record on disk, marked paused, so `resume` can
     /// rebuild deadlines and spawn a fresh daemon.
-    static func pause() {
-        serialized { pauseUnlocked() }
+    static func pause() throws {
+        try serialized { try pauseUnlocked() }
     }
 
-    private static func pauseUnlocked() {
+    private static func pauseUnlocked() throws {
         let session = PomodoroSession.default
         guard let current = session.current,
               !SessionStaleness.isStale(current)
         else {
-            print("focus: no pomodoro running")
-            return
+            throw CLIError.notRunning
         }
+        // Already where the caller wants it: a no-op, not a failure.
         guard current.pausedAt == nil else {
-            print("focus: pomodoro is already paused")
+            printNote("focus: pomodoro is already paused")
             return
         }
         guard session.phase(of: current).phase != .done else {
-            print("focus: pomodoro already finished its phases")
-            return
+            throw CLIError.alreadyFinished
         }
 
         let now = Date().timeIntervalSince1970
@@ -110,12 +109,10 @@ enum PomodoroDaemon {
         // `resumed` returns nil for anything that isn't paused, which is the
         // same condition the message describes — one guard covers both.
         guard let paused = session.current, let resumed = session.resumed(paused) else {
-            print("focus: no paused pomodoro")
-            return
+            throw CLIError.notPaused
         }
         if paused.pid > 0, isOurProcess(pid: paused.pid, expectedStart: paused.daemonIdentity) {
-            print("focus: pomodoro daemon unexpectedly alive; stop it before resuming")
-            return
+            throw CLIError.daemonStillAlive
         }
         try spawn(active: resumed)
         print("focus: pomodoro resumed")
@@ -136,12 +133,10 @@ enum PomodoroDaemon {
         guard let current = session.current,
               !SessionStaleness.isStale(current)
         else {
-            print("focus: no pomodoro running")
-            return
+            throw CLIError.notRunning
         }
         guard session.phase(of: current).phase == .break else {
-            print("focus: not in a break — skip only works while resting")
-            return
+            throw CLIError.notInBreak
         }
         // Same roll-on as a break that runs out: a ticked-off task hands over
         // to the next open one, and with none left there is nothing to skip to.
@@ -335,6 +330,11 @@ enum CLIError: Error, LocalizedError {
     case emptyBlockList(URL)
     case missingFile(URL)
     case missingMusicSource
+    case notRunning
+    case notPaused
+    case notInBreak
+    case alreadyFinished
+    case daemonStillAlive
 
     // No "focus:" prefix — ArgumentParser frames thrown errors as "Error: …",
     // and a doubled "Error: focus: …" reads badly.
@@ -352,6 +352,22 @@ enum CLIError: Error, LocalizedError {
             return "file not found: \(url.path)"
         case .missingMusicSource:
             return "no music source. Pass a preset name, --uri, --file, or set FOCUS_MUSIC_URI. See `focus music --list`."
+        case .notRunning:
+            return "no pomodoro running"
+        case .notPaused:
+            return "no paused pomodoro"
+        case .notInBreak:
+            return "not in a break. Skip only works while resting."
+        case .alreadyFinished:
+            return "the pomodoro already finished its phases"
+        case .daemonStillAlive:
+            return "the pomodoro daemon is unexpectedly alive. Stop it before resuming."
         }
     }
+}
+
+/// Side notes go to stderr, so stdout carries only the command's result and
+/// stays safe to parse.
+func printNote(_ message: String) {
+    FileHandle.standardError.write(Data((message + "\n").utf8))
 }

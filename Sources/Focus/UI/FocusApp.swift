@@ -96,11 +96,13 @@ struct StatusLabel: View {
         if let pomodoro = state.pomodoro, state.isRunning {
             HStack(spacing: 4) {
                 Image(systemName: state.phase == .break ? "cup.and.saucer.fill" : "timer")
+                    .accessibilityLabel(state.phase == .break ? "Focus, break" : "Focus, working")
                 CountdownText(pomodoro: pomodoro)
             }
         } else if let paused = state.pausedSession {
             HStack(spacing: 4) {
                 Image(systemName: "pause.fill")
+                    .accessibilityLabel("Focus, paused")
                 // The remaining seconds derive from the same phase rule the
                 // live countdown uses, read at the pause instant, which
                 // doesn't move.
@@ -113,6 +115,7 @@ struct StatusLabel: View {
             }
         } else {
             Image(systemName: state.blockActive ? "nosign" : "circle.dashed")
+                .accessibilityLabel(state.blockActive ? "Focus, sites blocked" : "Focus")
         }
     }
 }
@@ -120,7 +123,7 @@ struct StatusLabel: View {
 private struct CountdownText: View {
     let pomodoro: PomodoroSession.Active
     @ViewState private var now: Date = Date()
-    private let tick = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
+    private let tick = Timer.publish(every: 1, tolerance: 0.1, on: .main, in: .common).autoconnect()
 
     var body: some View {
         let (_, timeLeft) = PomodoroSession.default.phase(of: pomodoro, at: now.timeIntervalSince1970)

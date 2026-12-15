@@ -133,6 +133,7 @@ enum StreamPlayer {
                 endConnection("no playback progress for \(Int(stallTimeout))s")
             }
         }
+        stallWatchdog.tolerance = 0.1
         runLoop.add(stallWatchdog, forMode: .default)
         let statusObserver = item.observe(\.status, options: [.initial, .new]) { item, _ in
             guard item.status == .failed else { return }

@@ -83,8 +83,8 @@ extension Pomodoro {
             abstract: "freeze the running pomodoro; resume it later"
         )
 
-        func run() {
-            PomodoroDaemon.pause()
+        func run() throws {
+            try PomodoroDaemon.pause()
         }
     }
 
