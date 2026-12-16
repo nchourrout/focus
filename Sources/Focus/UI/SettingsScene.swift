@@ -226,21 +226,31 @@ private struct BlockingTab: View {
     /// computed properties re-evaluate.
     @ViewState private var refreshTick = 0
     @ViewState private var installError: String?
+    /// Read off the main thread: it compares two multi-MB binaries, and
+    /// `body` re-runs on every keystroke in the site list. Nil until read.
+    @ViewState private var permissionStatus: SudoersInstaller.Status?
+    @ViewState private var permissionCheck = 0
 
     var body: some View {
         Form {
             Section {
-                LabeledContent {
-                    Button(permissionButtonTitle) {
-                        installPermission()
-                    }
-                } label: {
-                    Label {
-                        Text(permissionLabel)
-                    } icon: {
-                        Image(systemName: permissionStatus == .current
-                              ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
-                            .foregroundStyle(permissionStatus == .current ? .green : .orange)
+                LabeledContent("Edit /etc/hosts") {
+                    HStack(spacing: 8) {
+                        if let permissionStatus {
+                            Label {
+                                Text(permissionLabel(permissionStatus))
+                            } icon: {
+                                Image(systemName: permissionStatus == .current
+                                      ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
+                                    .foregroundStyle(permissionStatus == .current ? .green : .orange)
+                            }
+                            .foregroundStyle(.secondary)
+                            Button(permissionButtonTitle(permissionStatus)) {
+                                installPermission()
+                            }
+                        } else {
+                            ProgressView().controlSize(.small)
+                        }
                     }
                 }
 
@@ -252,6 +262,8 @@ private struct BlockingTab: View {
                 }
 
                 Toggle("Block DNS-over-HTTPS endpoints", isOn: blockDoHBinding)
+            } header: {
+                Text("Permission")
             } footer: {
                 Text("Editing /etc/hosts needs a one-time admin password. Blocking DNS-over-HTTPS makes browsers with Secure DNS fall back to the system resolver, so blocks aren't bypassed. Turn it off if you rely on Cloudflare WARP or iCloud Private Relay.")
                     .font(.caption)
@@ -285,6 +297,11 @@ private struct BlockingTab: View {
             }
         }
         .formStyle(.grouped)
+        .task(id: permissionCheck) {
+            permissionStatus = await Task.detached(priority: .userInitiated) {
+                SudoersInstaller.status
+            }.value
+        }
         .onAppear {
             guard !loaded else { return }
             loaded = true
@@ -312,23 +329,18 @@ private struct BlockingTab: View {
         }
     }
 
-    private var permissionStatus: SudoersInstaller.Status {
-        _ = refreshTick
-        return SudoersInstaller.status
-    }
-
-    private var permissionLabel: String {
-        switch permissionStatus {
-        case .missing: return "Not granted"
+    private func permissionLabel(_ status: SudoersInstaller.Status) -> String {
+        switch status {
+        case .missing: return "Not allowed"
         // Still works, but runs an older build of the helper, or trusts the
         // user-writable binary (drop-ins from before the helper existed).
-        case .outdated: return "Granted, needs update"
-        case .current: return "Granted"
+        case .outdated: return "Allowed, needs update"
+        case .current: return "Allowed"
         }
     }
 
-    private var permissionButtonTitle: String {
-        switch permissionStatus {
+    private func permissionButtonTitle(_ status: SudoersInstaller.Status) -> String {
+        switch status {
         case .missing: return "Grant…"
         case .outdated: return "Update…"
         case .current: return "Reinstall…"
@@ -338,7 +350,7 @@ private struct BlockingTab: View {
     private func installPermission() {
         installError = nil
         SudoersInstaller.installWithUI(
-            onSuccess: { refreshTick += 1 },
+            onSuccess: { permissionCheck += 1 },
             onError: { error in installError = error.localizedDescription }
         )
     }

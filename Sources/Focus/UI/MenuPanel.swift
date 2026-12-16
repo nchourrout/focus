@@ -136,7 +136,7 @@ private struct SessionHeader: View {
                     .tint(phase == .break ? .green : .accentColor)
                 HStack(spacing: 8) {
                     if phase == .break, canSkipBreak {
-                        Button("Skip break") { Actions.skipBreak() }
+                        Button("Skip Break") { Actions.skipBreak() }
                     }
                     Button("Pause") { Actions.pausePomodoro() }
                     Button("Stop") { Actions.stopPomodoro() }
@@ -205,8 +205,9 @@ private struct SessionHeader: View {
                         .onSubmit(startCustomGoal)
                         .onExitCommand { typingGoal = false; customGoal = "" }
                     Button(action: startCustomGoal) {
-                        Image(systemName: "play.fill")
+                        Label("Start", systemImage: "play.fill").labelStyle(.iconOnly)
                     }
+                    .help("Start a pomodoro on this goal")
                     .disabled(customGoal.trimmingCharacters(in: .whitespaces).isEmpty)
                 }
             } else if let suggested {
@@ -219,7 +220,7 @@ private struct SessionHeader: View {
                 }
                 .buttonStyle(.borderedProminent)
                 .controlSize(.large)
-                Button("Other goal\u{2026}") {
+                Button("Other Goal\u{2026}") {
                     typingGoal = true
                     goalFieldFocused = true
                 }
@@ -230,7 +231,7 @@ private struct SessionHeader: View {
                 // rather than two stacked ones asking much the same thing.
                 Text("Add a task below to start on it.")
                     .foregroundStyle(.secondary)
-                Button("Or just type a goal\u{2026}") {
+                Button("Type a Goal\u{2026}") {
                     typingGoal = true
                     goalFieldFocused = true
                 }
@@ -387,6 +388,7 @@ private struct TodoRow: View {
             .buttonStyle(.plain)
             .disabled(item.isDone && !canReopen)
             .help(item.isDone ? "Mark not done" : "Mark done")
+            .accessibilityLabel(item.isDone ? "Mark Not Done" : "Mark Done")
 
             if let draft {
                 TextField("", text: Binding(get: { draft }, set: { self.draft = $0 }))
@@ -411,24 +413,36 @@ private struct TodoRow: View {
 
             if isCurrent {
                 Text("NOW")
-                    .font(.system(size: 9, weight: .bold))
+                    .font(.caption2.weight(.bold))
                     .padding(.horizontal, 5)
                     .padding(.vertical, 2)
                     .background(Capsule().fill(Color.accentColor.opacity(0.18)))
                     .foregroundStyle(Color.accentColor)
+                    .accessibilityLabel("Running now")
             }
             if hovering, draft == nil {
                 if canEdit {
-                    iconButton("pencil", help: "Edit") { beginEdit() }
+                    iconButton("Edit", symbol: "pencil", help: "Rename this task") { beginEdit() }
                 }
                 if canStart, !item.isDone {
-                    iconButton("play.fill", help: "Start a pomodoro on this") {
+                    iconButton("Start", symbol: "play.fill", help: "Start a pomodoro on this task") {
                         Actions.startPomodoro(goal: item.title)
                     }
                 }
-                iconButton("xmark", help: "Remove") { Actions.removeTodo(item.id) }
+                iconButton("Remove", symbol: "xmark", help: "Delete this task") {
+                    Actions.removeTodo(item.id)
+                }
             }
         }
+        // Hover only reveals these. The context menu and the VoiceOver
+        // actions reach them from the keyboard and assistive tech too.
+        .contextMenu { rowActions }
+        .accessibilityElement(children: .contain)
+        .accessibilityAction(named: "Edit") { if canEdit { beginEdit() } }
+        .accessibilityAction(named: "Start") {
+            if canStart, !item.isDone { Actions.startPomodoro(goal: item.title) }
+        }
+        .accessibilityAction(named: "Remove") { Actions.removeTodo(item.id) }
         // Match the 20pt hover buttons so revealing them doesn't grow the row.
         .frame(minHeight: 20)
         .padding(.vertical, 4)
@@ -440,6 +454,20 @@ private struct TodoRow: View {
         .padding(.horizontal, -6)
         .contentShape(Rectangle())
         .onHover { hovering = $0 }
+    }
+
+    @ViewBuilder
+    private var rowActions: some View {
+        Button(item.isDone ? "Mark Not Done" : "Mark Done") {
+            Actions.setTodoDone(item.id, !item.isDone)
+        }
+        .disabled(item.isDone && !canReopen)
+        Button("Edit\u{2026}") { beginEdit() }
+            .disabled(!canEdit)
+        Button("Start Pomodoro") { Actions.startPomodoro(goal: item.title) }
+            .disabled(!canStart || item.isDone)
+        Divider()
+        Button("Remove") { Actions.removeTodo(item.id) }
     }
 
     private func beginEdit() {
@@ -457,9 +485,10 @@ private struct TodoRow: View {
         }
     }
 
-    private func iconButton(_ symbol: String, help: String, action: @escaping () -> Void) -> some View {
+    private func iconButton(_ title: String, symbol: String, help: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Image(systemName: symbol)
+            Label(title, systemImage: symbol)
+                .labelStyle(.iconOnly)
                 .font(.system(size: 10, weight: .semibold))
                 .frame(width: 20, height: 20)
                 .contentShape(Rectangle())
@@ -487,6 +516,8 @@ private struct PanelFooter: View {
             }
             .buttonStyle(Chip(active: state.blockActive))
             .help(state.blockActive ? "Unblock websites" : "Block websites")
+            .accessibilityLabel("Block Websites")
+            .accessibilityValue(state.blockActive ? "On" : "Off")
 
             // One chip, two targets: the station menu, and play/pause beside it.
             HStack(spacing: 2) {
@@ -498,7 +529,7 @@ private struct PanelFooter: View {
                         ))
                     }
                     Divider()
-                    Button("Stop music") { Actions.stopMusic() }
+                    Button("Stop Music") { Actions.stopMusic() }
                         .disabled(!state.musicPlaying)
                 } label: {
                     Label(musicTitle, systemImage: "music.note")
@@ -518,11 +549,17 @@ private struct PanelFooter: View {
             Spacer(minLength: 4)
 
             Menu {
-                Button("Settings\u{2026}  \u{2318},", action: openSettings)
-                Button("Quit Focus  \u{2318}Q") { NSApp.terminate(nil) }
+                // The menu draws these as real key equivalents. They fire only
+                // while it is open; the hidden buttons below cover the rest.
+                Button("Settings\u{2026}", action: openSettings)
+                    .keyboardShortcut(",")
+                Button("Quit Focus") { NSApp.terminate(nil) }
+                    .keyboardShortcut("q")
             } label: {
-                Image(systemName: "gearshape")
+                Label("Settings", systemImage: "gearshape")
+                    .labelStyle(.iconOnly)
             }
+            .help("Settings and Quit")
             .menuStyle(.borderlessButton)
             .menuIndicator(.hidden)
             .fixedSize()
@@ -559,8 +596,10 @@ private struct PanelFooter: View {
                 Actions.playMusic(resume)
             }
         } label: {
-            Image(systemName: playing ? "pause.fill" : "play.fill")
-                .font(.system(size: 9, weight: .bold))
+            Label(playing ? "Pause Music" : "Play Music",
+                  systemImage: playing ? "pause.fill" : "play.fill")
+                .labelStyle(.iconOnly)
+                .font(.system(size: 10, weight: .bold))
                 .frame(width: 20, height: 14)
                 .contentShape(Rectangle())
         }
